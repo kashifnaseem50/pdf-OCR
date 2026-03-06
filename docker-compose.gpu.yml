@@ -1,0 +1,25 @@
+services:
+  ocr-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    ports:
+      - "8000:8000"
+    environment:
+      - TORCH_DEVICE=cuda
+      - DETECTOR_BATCH_SIZE=36
+      - RECOGNITION_BATCH_SIZE=256
+      - LAYOUT_BATCH_SIZE=32
+      - TABLE_REC_BATCH_SIZE=32
+    volumes:
+      - model-cache:/root/.cache/datalab
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  model-cache:

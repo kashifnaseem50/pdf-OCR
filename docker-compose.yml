@@ -1,0 +1,20 @@
+services:
+  ocr-api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - TORCH_DEVICE=cpu
+      - DETECTOR_BATCH_SIZE=4
+      - RECOGNITION_BATCH_SIZE=32
+      - LAYOUT_BATCH_SIZE=4
+      - TABLE_REC_BATCH_SIZE=4
+    volumes:
+      - model-cache:/root/.cache/datalab
+    deploy:
+      resources:
+        limits:
+          memory: 12g
+
+volumes:
+  model-cache:
