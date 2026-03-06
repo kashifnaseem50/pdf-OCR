@@ -5,13 +5,21 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     TORCH_DEVICE=cuda
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends libglib2.0-0 && \
-    rm -rf /var/lib/apt/lists/*
+    apt-get install -y --no-install-recommends \
+        libglib2.0-0 \
+        libgl1 \
+        poppler-utils \
+        ffmpeg \
+        libavformat-dev \
+        libavcodec-dev \
+        libavutil-dev \
+        libswscale-dev \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-# Install CUDA-enabled PyTorch
-RUN pip install --no-cache-dir torch
+# Install CUDA-enabled PyTorch + torchvision
+RUN pip install --no-cache-dir torch torchvision
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
@@ -19,7 +27,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY download_models.py .
 COPY app/ app/
 
-# Pre-download model weights
+# Pre-download model weights (on CPU during build, GPU used at runtime)
 RUN TORCH_DEVICE=cpu python download_models.py
 
 EXPOSE 8000

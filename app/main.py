@@ -8,7 +8,7 @@ from typing import Optional
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
 
-from app.html_builder import build_full_html, build_page_html
+from app.html_builder import build_full_html
 from app.ocr_pipeline import OCRPipeline
 
 logging.basicConfig(
@@ -21,8 +21,8 @@ MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
 
 app = FastAPI(
     title="PDF OCR to HTML",
-    description="Upload a scanned PDF and get back structured HTML produced by Surya OCR.",
-    version="1.0.0",
+    description="Upload a scanned PDF and get back structured HTML/Markdown/JSON produced by Chandra OCR.",
+    version="2.0.0",
 )
 
 pipeline = OCRPipeline()
@@ -40,7 +40,17 @@ async def ocr_endpoint(
         None,
         description="Pages to process, e.g. '0', '0,3-5', '2-10'. Omit to process all.",
     ),
+    output_format: str = Query(
+        "html",
+        description="Output format: 'html', 'markdown', or 'json'.",
+    ),
 ):
+    if output_format not in ("html", "markdown", "json"):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported output_format '{output_format}'. Use 'html', 'markdown', or 'json'.",
+        )
+
     if file.content_type not in (
         "application/pdf",
         "image/png",
@@ -62,7 +72,13 @@ async def ocr_endpoint(
     loop = asyncio.get_running_loop()
     try:
         result = await loop.run_in_executor(
-            None, _run_pipeline, raw, is_pdf, page_range, file.filename or "upload"
+            None,
+            _run_pipeline,
+            raw,
+            is_pdf,
+            page_range,
+            output_format,
+            file.filename or "upload",
         )
     except Exception:
         logger.exception("Pipeline failed")
@@ -72,7 +88,11 @@ async def ocr_endpoint(
 
 
 def _run_pipeline(
-    raw: bytes, is_pdf: bool, page_range: Optional[str], filename: str
+    raw: bytes,
+    is_pdf: bool,
+    page_range: Optional[str],
+    output_format: str,
+    filename: str,
 ) -> dict:
     t0 = time.perf_counter()
 
@@ -93,22 +113,28 @@ def _run_pipeline(
 
     pages_out = []
     for pr in page_results:
-        pages_out.append(
-            {
-                "page": pr.page_number,
-                "html": build_page_html(pr),
-            }
-        )
+        page_data: dict = {"page": pr.page_number}
+        if output_format == "html":
+            page_data["html"] = pr.html
+        elif output_format == "markdown":
+            page_data["markdown"] = pr.markdown
+        else:
+            page_data["chunks"] = pr.chunks
+            page_data["raw"] = pr.raw
+        pages_out.append(page_data)
 
-    full_html = build_full_html(page_results, title=filename)
     elapsed = round(time.perf_counter() - t0, 2)
-
     logger.info("Processed %s – %d page(s) in %.2fs", filename, len(images), elapsed)
 
-    return {
+    result: dict = {
         "filename": filename,
         "total_pages": total_pages,
+        "output_format": output_format,
         "pages": pages_out,
-        "full_html": full_html,
         "processing_time_s": elapsed,
     }
+
+    if output_format == "html":
+        result["full_html"] = build_full_html(page_results, title=filename)
+
+    return result
